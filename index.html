@@ -669,28 +669,68 @@ const pdfCerrar=async(doc,titulo,sub,nombre)=>{const logo=S.logo?await blobImg(a
   else{try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;a.click();toast('Descargando '+fn)}catch(e){toast('Este navegador no permite descargar aquí.')}}};
 const enCurso=async(btn,fn)=>{const t=btn.textContent;btn.disabled=true;btn.textContent='Generando PDF…';try{await fn()}catch(e){toast('No se pudo generar el PDF. Revisa la conexión e inténtalo de nuevo.')}btn.disabled=false;btn.textContent=t};
 
-const pdfReportPag=async(doc,r,y)=>{const v=veh(r.vehId)||{medida:'km',docs:{}},t=trab(r.trabId)||{},c=r.cierre||null,u=v.medida==='km'?'km':'horas',med=v.medida==='km'?'Odómetro':'Horómetro';
-  doc.setFont('helvetica','bold');doc.setFontSize(13);doc.setTextColor(...AZ);doc.text('REPORT DIARIO '+(v.tipo==='maquinaria'?'MAQUINARIA':'VEHÍCULO'),14,y);doc.text('N° '+(r.folio?fol(r.folio):'________'),196,y,{align:'right'});y+=4;
-  const L={fontStyle:'bold',fillColor:[255,240,226],cellWidth:36};
-  y=pdfTabla(doc,y,null,[['Fecha',fFecha(r.ts),'Correlativo N°',r.folio?fol(r.folio):''],['Nombre operador / conductor',(t.nombre||'')+(t.rut?' · '+t.rut:''),'Turno',(t.turno?'Turno '+t.turno:'')+' '+(t.sistema||'')],['Sector de trabajo',r.sector||'','TAG',r.tag||''],['Patente',v.patente||'','Tipo',(v.clase||'')+(v.marca?' · '+v.marca+' '+v.modelo:'')],['Propiedad',arrTxt(v),'Estado del vehículo',r.estado],['Horario inicio',fHora(r.ts),'Horario término',c&&c.ts?fHora(c.ts):'Jornada abierta'],[med+' inicial',nf(r.lectura)+' '+u,med+' final',c&&c.lectura!=null?nf(c.lectura)+' '+u:'—'],['Diferencia',c&&c.lectura!=null?nf(c.lectura-r.lectura)+' '+u:'—','Cargo combustible',c&&c.combustible?nf(c.combustible)+' L':'—']],{columnStyles:{0:L,2:L}});
-  y=pdfKV(doc,y,[['Trabajos realizados',c?.trabajos||''],['Observación (panne, mantención, documentos por vencer, otras alertas)',[c?.obs,...r.checklist.filter(x=>x.ok===false).map(x=>'Falla checklist: '+x.t+(x.nota?' ('+x.nota+')':''))].filter(Boolean).join('\n')||'Sin observaciones']]);
-  y=pdfTit(doc,y,'Checklist pre-uso y declaración de aptitud');
-  y=pdfTabla(doc,y,['Punto','Crítico','Resultado','Observación'],[...r.checklist.map(x=>[x.t,x.c?'Sí':'No',x.ok?'OK':x.ok===false?'FALLA':'—',x.nota||'']),['Declaración de aptitud (descanso, sin alcohol ni drogas, salud, reglas de la faena)','','Sí','']],{styles:{fontSize:7.5,cellPadding:1.3,textColor:AZ},columnStyles:{0:{cellWidth:86},1:{cellWidth:16},2:{cellWidth:20}},didParseCell:h=>{if(h.section==='body'&&h.row.raw[2]==='FALLA'){h.cell.styles.textColor=[179,38,30];h.cell.styles.fontStyle='bold'}}});
+const pdfGuardar=async(doc,nombre)=>{const blob=doc.output('blob');const fn=nombre+'_'+ymd(now())+'.pdf';
+  try{if(!dl&&window.claude?.use)dl=await window.claude.use('downloads')}catch(e){}
+  if(dl){try{await dl.save({filename:fn,data:blob});toast('PDF listo: '+fn)}catch(e){toast('La descarga fue cancelada.')}}
+  else{try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fn;a.click();toast('Descargando '+fn)}catch(e){toast('Este navegador no permite descargar aquí.')}}};
+const pdfForm=async(doc,r,logo)=>{const v=veh(r.vehId)||{medida:'km'},t=trab(r.trabId)||{},c=r.cierre||null,u=v.medida==='km'?' km':' h',d=new Date(r.ts);
+  const K=[0,0,0],TINTA=[20,40,140];
+  const lbl=(s,x,y,sz,b)=>{doc.setFont('helvetica',b?'bold':'normal');doc.setFontSize(sz||10);doc.setTextColor(...K);doc.text(s,x,y)};
+  const val=(s,x,y,sz)=>{if(s==null||s==='')return;doc.setFont('helvetica','normal');doc.setFontSize(sz||11);doc.setTextColor(...TINTA);doc.text(String(s),x,y)};
+  const box=(x,y,w,h,s,sz)=>{doc.setDrawColor(...K);doc.setLineWidth(.35);doc.rect(x,y,w,h);if(s!=null&&s!==''){doc.setFont('helvetica','normal');doc.setFontSize(sz||11);doc.setTextColor(...TINTA);const tx=doc.splitTextToSize(String(s),w-3)[0];doc.text(tx,x+1.8,y+h/2+1.4)}};
+  const lineas=(x,y,w,h,n,txt)=>{doc.setDrawColor(...K);doc.setLineWidth(.35);doc.rect(x,y,w,h);doc.setLineDashPattern([.6,.8],0);doc.setLineWidth(.2);const paso=h/(n+1);for(let i=1;i<=n;i++)doc.line(x+1,y+paso*i,x+w-1,y+paso*i);doc.setLineDashPattern([],0);
+    if(txt){doc.setFont('helvetica','normal');doc.setFontSize(10.5);doc.setTextColor(...TINTA);const ls=doc.splitTextToSize(txt,w-5).slice(0,n+1);ls.forEach((l,i)=>doc.text(l,x+2.5,y+paso*(i+1)-1.3))}};
+  /* logo o nombre */
+  if(logo){const h=16,w=Math.min(70,h*logo.w/logo.h);try{doc.addImage(logo.url,logo.fmt,16,14,w,h)}catch(e){}}
+  else{doc.setFont('helvetica','bold');doc.setFontSize(18);doc.setTextColor(60,60,60);doc.text(doc.splitTextToSize(S.empresa,80)[0],16,24)}
+  /* fecha */
+  lbl('Día',137,27,8.5);lbl('Mes',157,27,8.5);lbl('Año',177,27,8.5);lbl('Fecha',112,34,10.5);
+  box(128,29,20,8,p2(d.getDate()));box(148,29,20,8,p2(d.getMonth()+1));box(168,29,22,8,String(d.getFullYear()).slice(-2));
+  /* titulo */
+  doc.setFont('helvetica','bold');doc.setFontSize(14);doc.setTextColor(...K);doc.text('REPORT DIARIO MAQUINARIA',105,50,{align:'center'});
+  lbl('N°',82,59,14,true);doc.setFont('courier','bold');doc.setFontSize(17);doc.setTextColor(...K);doc.text(r.folio?fol(r.folio):'',100,59.5);
+  lbl('Correlativo',112,67,9);lbl('N°',134,67,9);box(148,62,42,6,'');
+  /* datos */
+  lbl('Nombre Operador / Conductor',20,76.8);box(112,72,78,7,t.nombre||'');
+  lbl('Sector de Trabajo',20,85.8);box(112,81,78,7,r.sector||'');
+  lbl('TAG',20,94.8);box(48,90,56,7,r.tag||'');lbl('Patente',112,94.8);box(136,90,54,7,v.patente||'');
+  box(48,99,142,8,(v.clase||'')+(v.marca?' '+v.marca+' '+(v.modelo||''):''),12);
+  /* horario y horometro */
+  doc.setDrawColor(...K);doc.setLineWidth(.35);doc.rect(22,113,168,31);
+  lbl('Horario de Trabajo',24,119.5,11);lbl('Horometro',112,119.5,11);
+  lbl('Horario Inicio',24,128,9);box(58,123.5,40,7,fHora(r.ts));
+  lbl('Horario Termino',24,136,9);box(58,131.5,40,7,c&&c.ts?fHora(c.ts):'');
+  lbl('Inicial',112,128,10);box(132,123.5,38,7,nf(r.lectura)+u);
+  lbl('Final',112,136,10);box(132,131.5,38,7,c&&c.lectura!=null?nf(c.lectura)+u:'');
+  lbl('Diferencia',112,142.5,9);val(c&&c.lectura!=null?nf(c.lectura-r.lectura)+u:'',134,142.5,10.5);
+  /* combustible */
+  doc.rect(22,149,168,9);lbl('Cargo Combustible',24,155,11);lbl('Lt/Petróleo',118,155,9.5);box(140,150.5,40,6,c&&c.combustible?nf(c.combustible)+' L':'');
+  /* trabajos y observacion */
+  lbl('Trabajos Realizados',22,166,11);lineas(20,168,172,24,3,c?.trabajos||'');
+  lbl('Observacion (Panne, Mantención, Documentos x vencer, otras alertas)',20,201,11);
+  const fal=r.checklist.filter(x=>x.ok===false).map(x=>x.t+(x.nota?': '+x.nota:''));
+  lineas(20,203,172,24,3,[c?.obs,...fal].filter(Boolean).join('. '));
+  /* firmas */
+  const fc=c&&c.firmaId?await blobImg(await get('files',c.firmaId)):null,fs=r.firmaSup&&r.firmaSup.id?await blobImg(await get('files',r.firmaSup.id)):null;
+  [[fc,52],[fs,152]].forEach(([im,cx])=>{if(im){const h=20,w=Math.min(64,h*im.w/im.h);try{doc.addImage(im.url,im.fmt,cx-w/2,236,w,h)}catch(e){}}});
+  doc.setDrawColor(...K);doc.setLineWidth(.35);doc.line(18,257,86,257);doc.line(118,257,188,257);
+  lbl('Firma Conductor',38,262,10);lbl('Firma Supervisor',137,262,10);
+  if(r.firmaSup){doc.setFontSize(7.5);doc.setTextColor(110,110,110);doc.text(r.firmaSup.nombre+' · '+fFH(r.firmaSup.ts),153,266,{align:'center'})}
+  if(r.cierre===null){doc.setFontSize(8);doc.setTextColor(179,38,30);doc.text('Jornada abierta: report sin cierre',105,276,{align:'center'})}};
+const pdfAnexo=async(doc,r)=>{const v=veh(r.vehId)||{medida:'km'},t=trab(r.trabId)||{},c=r.cierre||null,med=v.medida==='km'?'odómetro':'horómetro';doc.addPage();
+  doc.setFont('helvetica','bold');doc.setFontSize(13);doc.setTextColor(...AZ);doc.text('Anexo · Report diario '+(r.folio?'N° '+fol(r.folio):'')+' · '+(v.patente||'')+' · '+fFecha(r.ts),14,18);
+  doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text((t.nombre||'')+(t.rut?' · RUT '+t.rut:'')+' · '+arrTxt(v)+' · Estado: '+r.estado,14,24);
+  let y=pdfTabla(doc,30,['Checklist pre-uso','Crítico','Resultado','Observación'],[...r.checklist.map(x=>[x.t,x.c?'Sí':'No',x.ok?'OK':x.ok===false?'FALLA':'—',x.nota||'']),['Declaración de aptitud (descanso, sin alcohol ni drogas, salud, reglas de la faena)','','Sí','']],{margin:{top:14,bottom:14,left:14,right:14},styles:{fontSize:8,cellPadding:1.4,textColor:AZ},columnStyles:{0:{cellWidth:86},1:{cellWidth:16},2:{cellWidth:20}},didParseCell:h=>{if(h.section==='body'&&h.row.raw[2]==='FALLA'){h.cell.styles.textColor=[179,38,30];h.cell.styles.fontStyle='bold'}}});
   const fi=r.fotoId?await blobImg(await get('files',r.fotoId)):null,ff=c&&c.fotoId?await blobImg(await get('files',c.fotoId)):null;
-  if(fi||ff){y=pdfEsp(doc,y,62);doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.setTextColor(...AZ);[[fi,'Foto '+med.toLowerCase()+' inicial',14],[ff,'Foto '+med.toLowerCase()+' final',110]].forEach(([im,e,x])=>{if(!im)return;doc.text(e,x,y);const h=Math.min(50,86*im.h/im.w),w=h*im.w/im.h;try{doc.addImage(im.url,im.fmt,x,y+2,w,h)}catch(er){}});y+=58}
-  y=pdfEsp(doc,y,36);const fc=c&&c.firmaId?await blobImg(await get('files',c.firmaId)):null,fs=r.firmaSup&&r.firmaSup.id?await blobImg(await get('files',r.firmaSup.id)):null;
-  [[fc,20],[fs,120]].forEach(([im,x])=>{if(im){const h=18,w=Math.min(70,h*im.w/im.h);try{doc.addImage(im.url,im.fmt,x+35-w/2,y,w,h)}catch(e){}}});
-  y+=20;doc.setDrawColor(...AZ);doc.line(20,y,90,y);doc.line(120,y,190,y);doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.setTextColor(...AZ);doc.text('Firma conductor: '+(t.nombre||''),55,y+5,{align:'center'});doc.text('Firma supervisor'+(r.firmaSup?': '+r.firmaSup.nombre:''),155,y+5,{align:'center'});if(r.firmaSup){doc.setFontSize(7.5);doc.text('Visado el '+fFH(r.firmaSup.ts),155,y+9,{align:'center'})}
-  return y+12};
-const pdfUno=async r=>{const doc=await pdfNuevo();await pdfReportPag(doc,r,34);await pdfCerrar(doc,'Report diario',r.folio?'N° '+fol(r.folio):(veh(r.vehId)?.patente||'')+' '+fFecha(r.ts),'Report_'+(r.folio?fol(r.folio):(veh(r.vehId)?.patente||'')+'_'+ymd(r.ts)))};
-const pdfChecklist=async(fecha,turno,vehId)=>{const d0=parseD(fecha),d1=d0+DAY;
+  if(fi||ff){if(y>215){doc.addPage();y=20}doc.setFontSize(9);doc.setTextColor(...AZ);[[fi,'Foto '+med+' inicial · '+fFH(r.ts),14],[ff,'Foto '+med+' final'+(c&&c.ts?' · '+fFH(c.ts):''),110]].forEach(([im,e,x])=>{if(!im)return;doc.text(e,x,y);const h=Math.min(60,86*im.h/im.w),w=h*im.w/im.h;try{doc.addImage(im.url,im.fmt,x,y+2,w,h)}catch(er){}})}
+  doc.setFontSize(7.5);doc.setTextColor(110,110,110);doc.text('Generado el '+fFH(now())+' · Control de flota y mantención',14,290)};
+const pdfUno=async(r,anexo=true)=>{const doc=await pdfNuevo();const logo=S.logo?await blobImg(await get('files',S.logo)):null;await pdfForm(doc,r,logo);if(anexo)await pdfAnexo(doc,r);await pdfGuardar(doc,'Report_'+(r.folio?fol(r.folio):(veh(r.vehId)?.patente||'')+'_'+ymd(r.ts)))};
+const pdfChecklist=async(fecha,turno,vehId,anexo)=>{const d0=parseD(fecha),d1=d0+DAY;
   const rs=S.registros.filter(r=>r.ts>=d0&&r.ts<d1&&(!vehId||r.vehId===vehId)&&(!turno||trab(r.trabId)?.turno===turno)).sort((a,b)=>a.ts-b.ts);
   if(!rs.length)return toast('No hay reports registrados ese día con esos filtros.');
-  const doc=await pdfNuevo();let y=34;
-  y=pdfTit(doc,y,'Resumen del día '+fFecha(d0)+(turno?' · Turno '+turno:'')+(vehId?' · '+veh(vehId).patente:''));
-  y=pdfTabla(doc,y,['N° report','Inicio','Término','Conductor','Vehículo','Inicial','Final','Dif.','Comb. L','Estado','Visado'],rs.map(r=>{const v=veh(r.vehId)||{},c=r.cierre;return[fol(r.folio),fHora(r.ts),c&&c.ts?fHora(c.ts):'Abierta',trab(r.trabId)?.nombre||'',v.patente||'',nf(r.lectura),c&&c.lectura!=null?nf(c.lectura):'—',c&&c.lectura!=null?nf(c.lectura-r.lectura):'—',c&&c.combustible?nf(c.combustible):'',r.estado,r.firmaSup?'Sí':'No']}),{styles:{fontSize:7.5,cellPadding:1.4,textColor:AZ}});
-  for(const r of rs){doc.addPage();await pdfReportPag(doc,r,34)}
-  await pdfCerrar(doc,'Report diario',fFecha(d0),'Report_diario_'+fecha+(turno?'_Turno_'+turno:'')+(vehId?'_'+veh(vehId).patente:''))};
+  const doc=await pdfNuevo();const logo=S.logo?await blobImg(await get('files',S.logo)):null;
+  for(let i=0;i<rs.length;i++){if(i)doc.addPage();await pdfForm(doc,rs[i],logo);if(anexo)await pdfAnexo(doc,rs[i])}
+  await pdfGuardar(doc,'Report_diario_'+fecha+(turno?'_Turno_'+turno:'')+(vehId?'_'+veh(vehId).patente:''))};
 
 const pdfTrabajador=async tid=>{const lista=tid?[trab(tid)]:S.trabajadores;const doc=await pdfNuevo();
   for(let k=0;k<lista.length;k++){const t=lista[k];if(k)doc.addPage();let y=34;
@@ -736,13 +776,13 @@ const pdfRango=async(desde,hasta)=>{const d0=parseD(desde),d1=parseD(hasta)+DAY;
 const tPdf=()=>{const turnos=[...new Set(S.trabajadores.map(t=>t.turno))].sort();const hoy=ymd(now());
   const vOpt='<option value="">Todos los vehículos</option>'+S.vehiculos.map(v=>'<option value="'+v.id+'">'+esc(v.patente)+' · '+esc(v.clase)+'</option>').join('');
   P('<div class="top"><div><h2>Reportes PDF</h2><p>Descarga respaldos con los datos ingresados, listos para imprimir y firmar.</p></div></div><div class="g2">'+
-  '<div class="box"><h3>Report diario</h3><p class="note">Mismo formato del report en papel: resumen del día y una hoja por report con N° correlativo, conductor, sector, TAG, patente, horario, lectura inicial y final, diferencia, combustible, trabajos realizados, observaciones, checklist, fotos y firmas.</p><div class="f"><label>Día<input type="date" id="p1d" value="'+hoy+'"></label><label>Turno<select id="p1t"><option value="">Todos</option>'+turnos.map(t=>'<option>'+esc(t)+'</option>').join('')+'</select></label><label class="w">Vehículo<select id="p1v">'+vOpt+'</select></label></div><button class="btn y" id="p1">Descargar PDF</button></div>'+
+  '<div class="box"><h3>Report diario</h3><p class="note">Una hoja por report con el mismo formato del report en papel (fecha, N°, operador, sector, TAG, patente, horario, horómetro, combustible, trabajos, observación y firmas). Opcional: hoja anexa con el checklist y las fotos.</p><div class="f"><label>Día<input type="date" id="p1d" value="'+hoy+'"></label><label>Turno<select id="p1t"><option value="">Todos</option>'+turnos.map(t=>'<option>'+esc(t)+'</option>').join('')+'</select></label><label class="w">Vehículo<select id="p1v">'+vOpt+'</select></label><label class="w"><span><input type="checkbox" id="p1x" checked style="min-height:auto"> Agregar hoja anexa con checklist y fotos</span></label></div><button class="btn y" id="p1">Descargar PDF</button></div>'+
   '<div class="box"><h3>Registros por período</h3><p class="note">Todos los registros de uso de un rango de fechas en una tabla, más los accesos denegados.</p><div class="f"><label>Desde<input type="date" id="p5a" value="'+ymd(now()-7*DAY)+'"></label><label>Hasta<input type="date" id="p5b" value="'+hoy+'"></label></div><button class="btn y" id="p5">Descargar PDF</button></div>'+
   '<div class="box"><h3>Ficha de trabajador</h3><p class="note">Datos, turno, documentación con vencimientos, vehículos autorizados, controles, registros y accesos denegados.</p><div class="f"><label class="w">Trabajador<select id="p2t"><option value="">Todos (una hoja por trabajador)</option>'+S.trabajadores.map(t=>'<option value="'+t.id+'">'+esc(t.nombre)+' · Turno '+esc(t.turno)+'</option>').join('')+'</select></label></div><button class="btn y" id="p2">Descargar PDF</button></div>'+
   '<div class="box"><h3>Ficha de vehículo</h3><p class="note">Datos, arriendo, mantención, reparaciones con notas y últimos registros.</p><div class="f"><label class="w">Vehículo<select id="p3v">'+S.vehiculos.map(v=>'<option value="'+v.id+'">'+esc(v.patente)+' · '+esc(v.clase)+'</option>').join('')+'</select></label></div><button class="btn y" id="p3">Descargar PDF</button></div>'+
   '<div class="box"><h3>Controles del portón</h3><p class="note">Quién tiene cada control y el historial de entregas y devoluciones.</p><button class="btn y" id="p4">Descargar PDF</button></div>'+
   '</div>');
-  $('#p1').onclick=e=>enCurso(e.target,()=>pdfChecklist($('#p1d').value||hoy,$('#p1t').value,$('#p1v').value));
+  $('#p1').onclick=e=>enCurso(e.target,()=>pdfChecklist($('#p1d').value||hoy,$('#p1t').value,$('#p1v').value,$('#p1x').checked));
   $('#p5').onclick=e=>enCurso(e.target,()=>pdfRango($('#p5a').value,$('#p5b').value||hoy));
   $('#p2').onclick=e=>enCurso(e.target,()=>pdfTrabajador($('#p2t').value));
   $('#p3').onclick=e=>{if(!$('#p3v').value)return toast('No hay vehículos.');enCurso(e.target,()=>pdfVehiculo($('#p3v').value))};
