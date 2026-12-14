@@ -25,6 +25,7 @@ header .logo{width:36px;height:36px;background:var(--y);color:var(--yi);border-r
 header .logo.img{width:auto;max-width:120px;background:#fff;padding:3px 6px}header .logo img{max-height:30px;max-width:108px;object-fit:contain}
 header h1{font-size:18px;flex:1}
 header small{display:block;font:400 12px Inter;color:var(--yi);opacity:.8}
+.sync{font-size:12px;border-radius:20px;padding:3px 9px;background:#fff;color:var(--yi);font-weight:600;white-space:nowrap}.sync.off{background:#ffe3d6;color:#8a2a12}
 .rol{background:#fff;color:var(--yi);border-radius:20px;padding:4px 10px;font-size:13px;font-weight:600}
 .btn{border:0;border-radius:10px;padding:10px 16px;min-height:44px;font-weight:600;background:var(--ink);color:var(--bg)}
 .btn.y{background:var(--y);color:var(--yi)}
@@ -39,6 +40,7 @@ main{max-width:1240px;margin:0 auto;padding:16px}
 <header>
   <div class="logo" id="hLogo">CF</div>
   <h1><span id="hEmpresa">Control de flota</span><small>Mantención y seguridad de vehículos</small></h1>
+  <span id="hSync" class="sync off">Conectando…</span>
   <span id="hRol" class="rol hide"></span>
   <button id="bSalir" class="btn g s hide">Salir</button>
 </header>
@@ -82,7 +84,7 @@ main{max-width:1240px;margin:0 auto;padding:16px}
       <span class="tag" id="tAdm">Requiere clave →</span>
     </button>
   </div>
-  <p class="demo">Versión de prueba: trae datos de ejemplo (vehículos, trabajadores y registros) que el administrador puede borrar en Configuración. Los datos se guardan en este equipo.</p>
+  <p class="demo">Los datos se guardan en la nube y la app funciona sin señal: lo que se registre se envía solo cuando vuelve la conexión.</p>
 </section>
 
 <style>
@@ -177,7 +179,14 @@ td{border-bottom:1px solid var(--line);padding:8px 6px;vertical-align:top}
 <div id="toast" class="toast hide"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script>
+<script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.0/firebase-app.js";
+import {getAuth,onAuthStateChanged,signInAnonymously,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,sendPasswordResetEmail} from "https://www.gstatic.com/firebasejs/13.5.0/firebase-auth.js";
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,writeBatch,getDoc,setDoc,updateDoc,serverTimestamp,query,where} from "https://www.gstatic.com/firebasejs/13.5.0/firebase-firestore.js";
+const FB_CONFIG={apiKey:"AIzaSyB2MRNbm72R4_ZUlVZIct_Yke_CjEPRk5w",authDomain:"control-flota-app-2027.firebaseapp.com",projectId:"control-flota-app-2027",storageBucket:"control-flota-app-2027.firebasestorage.app",messagingSenderId:"577152388849",appId:"1:577152388849:web:3b7128e7999d8045ffa350"};
+const fbApp=initializeApp(FB_CONFIG);
+const auth=getAuth(fbApp);
+let db;try{db=initializeFirestore(fbApp,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})})}catch(e){db=initializeFirestore(fbApp,{})}
 {
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -202,16 +211,15 @@ const rutKey=s=>rutClean(s);
 
 /* ---------- almacenamiento ---------- */
 let idb=null;
-const openDB=()=>new Promise(res=>{try{const r=indexedDB.open('controlFlota',1);r.onupgradeneeded=()=>{r.result.createObjectStore('kv');r.result.createObjectStore('files')};r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
+const openDB=()=>new Promise(res=>{try{const r=indexedDB.open('controlFlotaFB',1);r.onupgradeneeded=()=>{r.result.createObjectStore('kv');r.result.createObjectStore('files')};r.onsuccess=()=>res(r.result);r.onerror=()=>res(null)}catch(e){res(null)}});
 const memFiles={};
 const put=(store,key,val)=>new Promise(res=>{if(!idb){if(store==='files')memFiles[key]=val;return res()}try{const t=idb.transaction(store,'readwrite');t.objectStore(store).put(val,key);t.oncomplete=()=>res();t.onerror=()=>res()}catch(e){res()}});
 const get=(store,key)=>new Promise(res=>{if(!idb)return res(store==='files'?memFiles[key]:undefined);try{const r=idb.transaction(store).objectStore(store).get(key);r.onsuccess=()=>res(r.result);r.onerror=()=>res()}catch(e){res()}});
 let S=null;
-const save=()=>put('kv','S',S);
 const urlCache={};
-const fileURL=async id=>{if(!id)return null;if(urlCache[id])return urlCache[id];const b=await get('files',id);if(!b)return null;return urlCache[id]=URL.createObjectURL(b)};
-const compress=file=>new Promise(res=>{if(!file.type.startsWith('image/'))return res(file);const img=new Image();const u=URL.createObjectURL(file);img.onload=()=>{const k=Math.min(1,1400/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{URL.revokeObjectURL(u);res(b||file)},'image/jpeg',.72)};img.onerror=()=>res(file);img.src=u});
-const saveFile=async file=>{const b=await compress(file);const id='f'+uid();await put('files',id,b);return id};
+const fileURL=async id=>{if(!id)return null;if(urlCache[id])return urlCache[id];const b=await getFile(id);if(!b)return null;return urlCache[id]=URL.createObjectURL(b)};
+const compress=file=>new Promise(res=>{if(!file.type.startsWith('image/'))return res(file);const img=new Image();const u=URL.createObjectURL(file);img.onload=()=>{const k=Math.min(1,1200/Math.max(img.width,img.height));const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);c.toBlob(b=>{URL.revokeObjectURL(u);res(b||file)},'image/jpeg',.66)};img.onerror=()=>res(file);img.src=u});
+const saveFile=async file=>{const b=await compress(file);const id='f'+uid();await putFile(id,b);return id};
 
 /* ---------- datos de ejemplo ---------- */
 const CHK={
@@ -257,9 +265,54 @@ const seed=()=>{
   O.folio=f;return O;
 };
 
+/* ---------- Firebase: sincronización ---------- */
+const COLS=['vehiculos','trabajadores','registros','reparaciones','mantenciones','controles','movControles','intentos','alertas','bitacora'];
+const STAFF=['trabajadores','reparaciones','mantenciones','movControles','intentos','alertas','bitacora'];
+const CFG_KEYS=['empresa','adminUid','logo','folio','cfg'];
+const TSORT=['registros','alertas','bitacora','intentos','movControles','reparaciones','mantenciones'];
+let miRol=null,miPerfil=null,creando=false,pend=0;
+const last={};[...COLS,'acceso','config'].forEach(c=>last[c]=new Map());
+const ordenar=v=>Array.isArray(v)?v.map(ordenar):v&&typeof v==='object'?Object.keys(v).sort().reduce((o,k)=>(o[k]=ordenar(v[k]),o),{}):v;
+const limpio=o=>JSON.parse(JSON.stringify(o,(k,v)=>k&&k[0]==='_'?undefined:v));
+const canon=o=>JSON.stringify(ordenar(limpio(o)));
+const vacio=()=>({empresa:'Control de flota',adminUid:null,logo:null,folio:1,claves:{},cfg:{umKm:1000,umHr:25,umDias:15,umDoc:30,checklist:{menor:CHK.menor.map(([t,c])=>({t,c:!!c})),maquinaria:CHK.maquinaria.map(([t,c])=>({t,c:!!c}))}},vehiculos:[],trabajadores:[],registros:[],reparaciones:[],mantenciones:[],controles:[],movControles:[],intentos:[],alertas:[],bitacora:[],acceso:[],roles:[]});
+const estadoSync=()=>{const el=$('#hSync');if(!el)return;const on=navigator.onLine;el.textContent=on?(pend?'Enviando datos…':'En línea ✓'):'Sin señal'+(pend?' · datos por enviar':' · trabajando sin conexión');el.className='sync'+(on&&!pend?'':' off')};
+addEventListener('online',()=>{estadoSync();if(!auth.currentUser)resolverSesion(null)});addEventListener('offline',estadoSync);
+const rutHash=async rut=>{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('cf|'+rutClean(rut)));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')};
+const pinHash=async(h,pin)=>pin?await rutHash(h+'|'+pin):'';
+const save=async()=>{if(!S)return;const ops=[];const staff=!!miRol;
+  for(const c of COLS){const L=last[c],ids=new Set();
+    for(const it of S[c]||[]){if(!it||!it.id)continue;ids.add(it.id);const j=canon(it);if(L.get(it.id)!==j){ops.push(['set',c,it.id,limpio(it)]);L.set(it.id,j)}}
+    if(staff)for(const id of [...L.keys()])if(!ids.has(id)){ops.push(['del',c,id]);L.delete(id)}}
+  if(miRol==='admin'){const o=Object.fromEntries(CFG_KEYS.map(k=>[k,S[k]??null]));const j=canon(o);if(last.config.get('app')!==j){ops.push(['set','config','app',limpio(o)]);last.config.set('app',j)}}
+  if(staff){const ids=new Set();for(const t of S.trabajadores){if(!t.rut)continue;const h=await rutHash(t.rut);ids.add(h);const o={trabId:t.id,nombre:t.nombre||'',turno:t.turno||'',sistema:t.sistema||'',activo:!!t.activo,autorizados:t.autorizados||[],licMun:{clase:t.licMun?.clase||'',venc:t.licMun?.venc||''},licInt:{venc:t.licInt?.venc||''},pin:t.pin?await pinHash(h,t.pin):''};const j=canon(o);if(last.acceso.get(h)!==j){ops.push(['set','acceso',h,o]);last.acceso.set(h,j)}}
+    for(const id of [...last.acceso.keys()])if(!ids.has(id)){ops.push(['del','acceso',id]);last.acceso.delete(id)}}
+  for(let i=0;i<ops.length;i+=400){const b=writeBatch(db);ops.slice(i,i+400).forEach(([k,c,id,o])=>k==='set'?b.set(doc(db,c,id),o):b.delete(doc(db,c,id)));pend++;estadoSync();
+    b.commit().catch(e=>{console.warn('sync',e);toast(e.code==='permission-denied'?'Sin permiso para guardar ese cambio.':'No se pudo guardar en el servidor.')}).finally(()=>{pend--;estadoSync()})}};
+const toDataURL=b=>new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>res(null);fr.readAsDataURL(b)});
+const putFile=async(id,b)=>{await put("files",id,b);const u=await toDataURL(b);if(!u)return;if(u.length>950000){toast('El archivo es muy pesado para guardarlo en la nube (máx. 700 KB). Quedó solo en este equipo.');return}
+  pend++;estadoSync();setDoc(doc(db,'archivos',id),{d:u,ts:now()}).catch(e=>console.warn('archivo',e)).finally(()=>{pend--;estadoSync()})};
+const getFile=async id=>{if(!id)return null;let b=await get("files",id);if(b)return b;try{const s=await getDoc(doc(db,'archivos',id));if(s.exists()){b=await (await fetch(s.data().d)).blob();await put("files",id,b);return b}}catch(e){console.warn('archivo',e)}return null};
+const unsubs=[];
+const detener=()=>unsubs.splice(0).forEach(u=>{try{u()}catch(e){}});
+let rT=null;
+const refrescar=()=>{clearTimeout(rT);rT=setTimeout(()=>{head();if(!$('#ov').classList.contains('hide'))return;const y=scrollY;if(!$('#vConductor').classList.contains('hide')){vistaConductor();scrollTo(0,y)}else if(!$('#vPanel').classList.contains('hide')&&rol)irTabSilencioso()},300)};
+const escuchar=(c,q)=>unsubs.push(onSnapshot(q||collection(db,c),{includeMetadataChanges:c==='registros'},snap=>{const arr=[],m=new Map();
+  snap.forEach(d=>{const o=d.data({serverTimestamps:'estimate'});if(o.tsSrv&&o.tsSrv.toMillis)o.tsSrv=o.tsSrv.toMillis();o.id=d.id;if(c==='registros')o._pend=d.metadata.hasPendingWrites;arr.push(o);m.set(d.id,canon(o))});
+  if(TSORT.includes(c))arr.sort((a,b)=>(b.ts||0)-(a.ts||0));
+  if(last[c])last[c]=m;S[c]=arr;refrescar()},e=>console.warn(c,e)));
+const escucharBase=()=>{escuchar('vehiculos');escuchar('controles');escuchar('acceso');escuchar('registros',query(collection(db,'registros'),where('ts','>=',now()-200*DAY)));
+  unsubs.push(onSnapshot(doc(db,'config','app'),{includeMetadataChanges:true},d=>{const o=d.exists()?d.data():null;if(o)CFG_KEYS.forEach(k=>{if(o[k]!==undefined&&o[k]!==null)S[k]=o[k]});if(o||!d.metadata.fromCache)S._cfgCargada=true;if(o)last.config.set('app',canon(Object.fromEntries(CFG_KEYS.map(k=>[k,S[k]??null]))));refrescar()},e=>{console.warn('config',e);S._cfgCargada=true;refrescar()}))};
+const escucharStaff=()=>{STAFF.forEach(c=>escuchar(c));escuchar('roles')};
+const resolverSesion=async u=>{if(creando)return;if(!u){try{await signInAnonymously(auth)}catch(e){console.warn('anon',e);estadoSync()}return}
+  let r=null,p=null;if(!u.isAnonymous){try{const s=await getDoc(doc(db,'roles',u.uid));if(s.exists()){p=s.data();r=p.rol}}catch(e){console.warn('rol',e)}}
+  miRol=r;miPerfil=p?{...p,email:u.email}:null;detener();
+  if(!miRol){STAFF.forEach(c=>{S[c]=[];last[c]=new Map()});S.roles=[];if(rol){rol=null;vista('vInicio')}}
+  escucharBase();if(miRol)escucharStaff();head()};
+
 /* ---------- reglas ---------- */
 const veh=id=>S.vehiculos.find(v=>v.id===id);
-const trab=id=>S.trabajadores.find(t=>t.id===id);
+const trab=id=>S.trabajadores.find(t=>t.id===id)||accT(id);
 const uni=v=>v.medida==='km'?'km':'h';
 const arr=v=>v.arriendo||{tipo:'',empresa:'',contrato:'',contacto:'',fin:''};
 const arrTxt=v=>{const a=arr(v);return a.tipo==='Propio'?'Propio':a.empresa?'Arriendo: '+a.empresa:'Empresa de arriendo sin registrar'};
@@ -270,7 +323,7 @@ const docTxt=s=>{if(!s)return'Sin registro';const dd=Math.ceil((parseD(s)-now())
 const trabDocs=t=>[['Licencia municipal',t.licMun.venc],['Licencia interna',t.licInt.venc],...t.docs.map(d=>[d.nombre,d.venc])];
 const peorNivel=arr=>arr.includes('bad')?'bad':arr.includes('warn')?'warn':arr.every(x=>x==='neu')?'neu':'ok';
 const alerta=(tipo,msg)=>{S.alertas.unshift({id:uid(),ts:now(),tipo,msg,leida:false})};
-const log=accion=>{S.bitacora.unshift({ts:now(),por:rolNom(),accion});if(S.bitacora.length>500)S.bitacora.length=500};
+const log=accion=>{S.bitacora.unshift({id:uid(),ts:now(),por:rolNom()+(miPerfil&&miPerfil.nombre?' · '+miPerfil.nombre:''),accion});if(S.bitacora.length>500)S.bitacora.length=500};
 const autoriza=(t,v)=>{
   const m=[];
   if(!t.activo)m.push('Trabajador desactivado');
@@ -307,17 +360,26 @@ const cerrar=()=>{$('#ov').classList.add('hide');$('#dlg').innerHTML='';document
 $('#ov').addEventListener('click',e=>{if(e.target.id==='ov'||e.target.closest('[data-close]'))cerrar()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#ov').classList.contains('hide'))cerrar()});
 const vista=id=>{['vInicio','vConductor','vPanel'].forEach(x=>$('#'+x).classList.toggle('hide',x!==id));window.scrollTo(0,0)};
-const head=()=>{$('#hEmpresa').textContent=S.empresa;const hl=$('#hLogo');if(S.logo){fileURL(S.logo).then(u=>{if(u){hl.classList.add('img');hl.innerHTML='';const i=new Image();i.src=u;i.alt='Logo';hl.appendChild(i)}})}else{hl.classList.remove('img');hl.textContent='CF'}$('#hRol').textContent=rol?rolNom():'';$('#hRol').classList.toggle('hide',!rol);$('#bSalir').classList.toggle('hide',!rol);$('#tSup').textContent=S.claves.supervisor?'Ingresar con clave →':'Crear clave de acceso →';$('#tAdm').textContent=S.claves.admin?'Ingresar con clave →':'Crear clave de acceso →'};
-$('#bSalir').onclick=()=>{rol=null;head();vista('vInicio')};
+const head=()=>{$('#hEmpresa').textContent=S.empresa;const hl=$('#hLogo');if(S.logo){fileURL(S.logo).then(u=>{if(u){hl.classList.add('img');hl.innerHTML='';const i=new Image();i.src=u;i.alt='Logo';hl.appendChild(i)}})}else{hl.classList.remove('img');hl.textContent='CF'}$('#hRol').textContent=rol?rolNom():'';$('#hRol').classList.toggle('hide',!rol);$('#bSalir').classList.toggle('hide',!rol);const em=miPerfil?.email||'';$('#tSup').textContent=miRol?'Entrar ('+em+') →':'Ingresar con correo y clave →';$('#tAdm').textContent=miRol==='admin'?'Entrar ('+em+') →':!S._cfgCargada?'Conectando…':S.adminUid?'Ingresar con correo y clave →':'Crear cuenta de administrador →'};
+$('#bSalir').onclick=async()=>{rol=null;vista('vInicio');if(auth.currentUser&&!auth.currentUser.isAnonymous){try{await signOut(auth)}catch(e){}}head()};
 
 /* ---------- claves ---------- */
 const hash=async(txt,salt)=>{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+'|'+txt));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')};
-const pedirClave=r=>{
-  const nom=r==='admin'?'Administrador':'Supervisor';const c=S.claves[r];
-  if(!c){const d=modal('<h2>Crear clave · '+nom+'</h2><p class="note">Es la primera vez que se ingresa como '+nom.toLowerCase()+'. Crea una clave de al menos 6 caracteres. Guárdala bien.</p><form id="fk"><div class="f"><label class="w">Nueva clave<input type="password" id="k1" autocomplete="new-password" required></label><label class="w">Repetir clave<input type="password" id="k2" autocomplete="new-password" required></label></div><p id="kErr" style="color:var(--bad)"></p><button class="btn y">Crear clave e ingresar</button></form>',true);
-    d.querySelector('#fk').onsubmit=async e=>{e.preventDefault();const a=$('#k1').value,b=$('#k2').value;if(a.length<6)return $('#kErr').textContent='La clave debe tener al menos 6 caracteres.';if(a!==b)return $('#kErr').textContent='Las claves no coinciden.';const salt=uid();S.claves[r]={salt,hash:await hash(a,salt)};rol=r;log('Creó su clave de acceso');await save();cerrar();entrarPanel()};return}
-  const d=modal('<h2>Ingresar · '+nom+'</h2><form id="fk"><div class="f"><label class="w">Clave de acceso<input type="password" id="k1" autocomplete="current-password" required></label></div><p id="kErr" style="color:var(--bad)"></p><button class="btn y">Ingresar</button></form>'+(r==='supervisor'?'<p class="note">¿Olvidaste la clave? El administrador puede restablecerla en Configuración.</p>':'<p class="note">Si el administrador olvida su clave, se debe restablecer el sistema desde el soporte técnico.</p>'),true);
-  d.querySelector('#fk').onsubmit=async e=>{e.preventDefault();if(await hash($('#k1').value,c.salt)!==c.hash)return $('#kErr').textContent='Clave incorrecta.';rol=r;cerrar();entrarPanel()}};
+const errAuth=e=>({'auth/invalid-credential':'Correo o clave incorrectos.','auth/wrong-password':'Correo o clave incorrectos.','auth/user-not-found':'Correo o clave incorrectos.','auth/invalid-email':'El correo no es válido.','auth/email-already-in-use':'Ese correo ya tiene una cuenta.','auth/weak-password':'La clave debe tener al menos 6 caracteres.','auth/network-request-failed':'Sin conexión. Para ingresar necesitas internet.','auth/too-many-requests':'Demasiados intentos. Espera unos minutos.','auth/operation-not-allowed':'El ingreso con correo no está habilitado en Firebase.'}[e&&e.code]||('No se pudo completar ('+(e&&e.code||'error')+').'));
+const entrarComo=()=>{rol=miRol;cerrar();entrarPanel()};
+const pedirClave=r=>{const nom=r==='admin'?'Administrador':'Supervisor';const u=auth.currentUser;
+  if(miRol&&u&&!u.isAnonymous&&(miRol==='admin'||miRol===r))return entrarComo();
+  if(r==='admin'&&!S._cfgCargada)return toast('Conectando con el servidor… intenta en unos segundos.');
+  if(r==='admin'&&!S.adminUid){const d=modal('<h2>Crear cuenta de administrador</h2><p class="note">Es la primera vez que se usa la app. Esta cuenta tendrá el control total. Usa un correo al que tengas acceso: sirve para recuperar la clave.</p><form id="fk"><div class="f"><label class="w">Nombre<input id="kn" required></label><label class="w">Correo<input id="ke" type="email" autocomplete="username" required></label><label class="w">Clave (mínimo 8 caracteres)<input type="password" id="k1" autocomplete="new-password" required></label><label class="w">Repetir clave<input type="password" id="k2" autocomplete="new-password" required></label></div><p id="kErr" style="color:var(--bad)"></p><button class="btn y">Crear cuenta e ingresar</button></form>',true);
+    d.querySelector('#fk').onsubmit=async e=>{e.preventDefault();const err=m=>d.querySelector('#kErr').textContent=m;const nombre=$('#kn').value.trim(),email=$('#ke').value.trim(),a=$('#k1').value,b=$('#k2').value;if(a.length<8)return err('La clave debe tener al menos 8 caracteres.');if(a!==b)return err('Las claves no coinciden.');
+      const bt=d.querySelector('#fk button');bt.disabled=true;bt.textContent='Creando…';creando=true;
+      try{const c=await createUserWithEmailAndPassword(auth,email,a);const uidA=c.user.uid;const bb=writeBatch(db);bb.set(doc(db,'config','app'),limpio({...Object.fromEntries(CFG_KEYS.map(k=>[k,S[k]??null])),adminUid:uidA}));bb.set(doc(db,'roles',uidA),{rol:'admin',nombre,email});await bb.commit();S.adminUid=uidA;creando=false;await resolverSesion(c.user);
+        if(miRol!=='admin'){bt.disabled=false;bt.textContent='Crear cuenta e ingresar';return err('La cuenta se creó, pero no se pudo asignar el rol. Revisa las reglas de Firestore.')}log('Creó la cuenta de administrador');entrarComo()}
+      catch(x){creando=false;console.warn(x);err(x.code==='permission-denied'?'Ya existe un administrador o faltan las reglas de seguridad de Firestore.':errAuth(x));bt.disabled=false;bt.textContent='Crear cuenta e ingresar';if(auth.currentUser&&!auth.currentUser.isAnonymous)signOut(auth)}};return}
+  const d=modal('<h2>Ingresar · '+nom+'</h2><form id="fk"><div class="f"><label class="w">Correo<input id="ke" type="email" autocomplete="username" required></label><label class="w">Clave<input type="password" id="k1" autocomplete="current-password" required></label></div><p id="kErr" style="color:var(--bad)"></p><div class="row"><button class="btn y">Ingresar</button><button type="button" class="btn g" id="kOl">Olvidé mi clave</button></div></form><p class="note">La primera vez en cada equipo necesitas internet para ingresar.</p>',true);
+  d.querySelector('#kOl').onclick=async()=>{const em=$('#ke').value.trim();if(!em)return d.querySelector('#kErr').textContent='Escribe tu correo y vuelve a presionar "Olvidé mi clave".';try{await sendPasswordResetEmail(auth,em);d.querySelector('#kErr').textContent='';toast('Te enviamos un correo a '+em+' para crear una clave nueva.')}catch(x){d.querySelector('#kErr').textContent=errAuth(x)}};
+  d.querySelector('#fk').onsubmit=async e=>{e.preventDefault();const err=m=>d.querySelector('#kErr').textContent=m;const bt=d.querySelector('#fk button');bt.disabled=true;
+    try{const c=await signInWithEmailAndPassword(auth,$('#ke').value.trim(),$('#k1').value);await resolverSesion(c.user);if(!miRol||(r==='admin'&&miRol!=='admin')){await signOut(auth);bt.disabled=false;return err('Esta cuenta no tiene permiso de '+nom.toLowerCase()+'.')}entrarComo()}catch(x){bt.disabled=false;err(errAuth(x))}}};
 document.querySelectorAll('.rcard').forEach(b=>b.onclick=()=>{const r=b.dataset.rol;if(r==='conductor'){rol=null;vistaConductor()}else pedirClave(r)});
 
 /* ---------- conductor ---------- */
@@ -326,14 +388,20 @@ const vistaConductor=()=>{head();vista('vConductor');
   $('#cFiltro').innerHTML=[['todos','Todos'],['menor','Vehículos menores'],['maquinaria','Maquinaria']].map(([k,n])=>'<button class="chip'+(cTipo===k?' on':'')+'" data-t="'+k+'">'+n+'</button>').join('');
   $('#cFiltro').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{cTipo=b.dataset.t;vistaConductor()});
   const vs=S.vehiculos.filter(v=>cTipo==='todos'||v.tipo===cTipo);
-  $('#cGrid').innerHTML=vs.map(v=>'<button class="card" data-v="'+v.id+'"><div class="vpic" id="pc'+v.id+'">'+icon(v)+'</div><div class="pat">'+esc(v.patente)+'</div><div class="mod">'+esc(v.marca+' '+v.modelo)+' · '+esc(v.clase)+'</div><div class="mod">'+esc(arrTxt(v))+'</div><span class="st '+estCls(v.estado)+'">'+esc(v.estado)+'</span>'+(abierta(v)?' <span class="st warn">Jornada abierta: '+esc(trab(abierta(v).trabId)?.nombre||'')+'</span>':'')+'</button>').join('')||'<p class="empty">No hay vehículos registrados.</p>';
+  $('#cGrid').innerHTML=vs.map(v=>'<button class="card" data-v="'+v.id+'"><div class="vpic" id="pc'+v.id+'">'+icon(v)+'</div><div class="pat">'+esc(v.patente)+'</div><div class="mod">'+esc(v.marca+' '+v.modelo)+' · '+esc(v.clase)+'</div><div class="mod">'+esc(arrTxt(v))+'</div><span class="st '+estCls(v.estado)+'">'+esc(v.estado)+'</span>'+(abierta(v)?' <span class="st warn">Jornada abierta: '+esc(abierta(v).trabNombre||trab(abierta(v).trabId)?.nombre||'')+'</span>':'')+'</button>').join('')||'<p class="empty">No hay vehículos registrados.</p>';
   vs.forEach(v=>fotoVeh($('#pc'+v.id),v));
   $('#cGrid').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>pedirRut(veh(b.dataset.v)))};
 
+const accT=id=>{const a=(S.acceso||[]).find(x=>x.trabId===id);return a?{id:a.trabId,nombre:a.nombre,rut:a._rut||'',turno:a.turno,sistema:a.sistema,activo:a.activo,autorizados:a.autorizados||[],licMun:a.licMun||{},licInt:a.licInt||{},docs:[],pin:''}:undefined};
 const formRut=(titulo,sub,cb)=>{const d=modal('<h2>'+titulo+'</h2><p class="note">'+sub+'</p><form id="fr"><div class="f"><label class="w">RUT<input id="rut" inputmode="text" autocomplete="off" placeholder="12.345.678-5" required></label><label class="w hide" id="lPin">PIN personal<input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label></div><p id="rErr" style="color:var(--bad)"></p><button class="btn y">Continuar</button></form>',true);
-  const r=d.querySelector('#rut');r.oninput=()=>{const c=rutClean(r.value);const t=S.trabajadores.find(x=>rutKey(x.rut)===c);$('#lPin').classList.toggle('hide',!(t&&t.pin));$('#rErr').textContent=''};
-  d.querySelector('#fr').onsubmit=e=>{e.preventDefault();const v=r.value;if(!rutOk(v))return $('#rErr').textContent='El RUT no es válido. Revisa el dígito verificador.';const t=S.trabajadores.find(x=>rutKey(x.rut)===rutKey(v));if(t&&t.pin&&$('#pin').value!==t.pin)return $('#rErr').textContent='PIN incorrecto.';cb(t,rutFmt(rutClean(v).slice(0,-1)))}};
-
+  const r=d.querySelector('#rut');
+  r.oninput=async()=>{$('#rErr').textContent='';if(!rutOk(r.value))return $('#lPin').classList.add('hide');const h=await rutHash(r.value);const a=(S.acceso||[]).find(x=>x.id===h);$('#lPin').classList.toggle('hide',!(a&&a.pin))};
+  d.querySelector('#fr').onsubmit=async e=>{e.preventDefault();const v=r.value;if(!rutOk(v))return $('#rErr').textContent='El RUT no es válido. Revisa el dígito verificador.';
+    const rf=rutFmt(rutClean(v).slice(0,-1)),h=await rutHash(v);let a=(S.acceso||[]).find(x=>x.id===h);
+    if(!a){try{const s=await getDoc(doc(db,'acceso',h));if(s.exists()){a={id:h,...s.data()};S.acceso.push(a)}}catch(x){}}
+    if(a&&a.pin&&(await pinHash(h,$('#pin').value))!==a.pin){$('#lPin').classList.remove('hide');return $('#rErr').textContent=$('#pin').value?'PIN incorrecto.':'Ingresa tu PIN.'}
+    let t=null;if(a){a._rut=rf;t=S.trabajadores.find(x=>x.id===a.trabId)||accT(a.trabId);t.rut=rf}
+    cb(t,rf)}};
 const pedirRut=v=>formRut(esc(v.patente)+' · '+esc(v.clase),'Ingresa tu RUT para identificarte.',async(t,rutTxt)=>{
   const ab=t&&S.registros.find(r=>r.vehId===v.id&&r.trabId===t.id&&r.cierre===null);if(ab)return elegirJornada(t,v,ab);
   let motivos;
@@ -375,22 +443,22 @@ const leerFoto=async(fotoId,v,inpSel,boxSel,cb)=>{const box=$(boxSel);if(!box)re
   if(!sample){box.innerHTML='<p class="note">Lectura automática no disponible sin conexión: escribe el número que ves en la foto.</p>';return}
   try{const lim=await sample.limits();if(!lim.images){box.innerHTML='<p class="note">Escribe el número que ves en la foto.</p>';return}}catch(e){}
   box.innerHTML='<p class="note">Leyendo el '+(v.medida==='km'?'kilometraje':'horómetro')+' desde la foto…</p>';
-  try{const blob=await get('files',fotoId);const r=await sample('Esta es una foto del tablero de un vehículo ('+v.clase+'). Lee el valor del '+(v.medida==='km'?'odómetro total en kilómetros (no el parcial ni la velocidad)':'horómetro en horas (sin decimales)')+'. La última lectura conocida fue '+v.lectura+'. Responde solo con el número entero, sin puntos ni texto. Si no se puede leer, responde NO.',{images:[blob],modelTier:'quick'});
+  try{const blob=await getFile(fotoId);const r=await sample('Esta es una foto del tablero de un vehículo ('+v.clase+'). Lee el valor del '+(v.medida==='km'?'odómetro total en kilómetros (no el parcial ni la velocidad)':'horómetro en horas (sin decimales)')+'. La última lectura conocida fue '+v.lectura+'. Responde solo con el número entero, sin puntos ni texto. Si no se puede leer, responde NO.',{images:[blob],modelTier:'quick'});
     const n=Number((r.text||'').replace(/\D/g,''));const inp=$(inpSel);
     if(n&&inp){cb(n);inp.value=n;box.innerHTML='<p class="st ok">Lectura automática: '+nf(n)+' '+uni(v)+'. Revisa que coincida con la foto.</p>'}else box.innerHTML='<p class="note">No se pudo leer el número. Escríbelo a mano.</p>'}
   catch(e){box.innerHTML='<p class="note">No se pudo hacer la lectura automática. Escribe el número a mano.</p>'}};
 
 const guardarRegistro=async(R,t,v)=>{
   const fal=R.checklist.filter(c=>c.ok===false);
-  S.registros.unshift({id:R.id,folio:null,sector:R.sector,tag:R.tag,cierre:null,ts:R.ts,tsSrv:null,trabId:t.id,vehId:v.id,lectura:R.lectura,fotoId:R.fotoId,ocr:R.ocr,checklist:R.checklist.map(c=>({t:c.t,c:c.c,ok:c.ok,nota:c.nota})),aptitud:APT.slice(),estado:R.estado,sync:false});
+  S.registros.unshift({id:R.id,trabNombre:t.nombre,folio:null,sector:R.sector,tag:R.tag,cierre:null,ts:R.ts,tsSrv:null,trabId:t.id,vehId:v.id,lectura:R.lectura,fotoId:R.fotoId,ocr:R.ocr,checklist:R.checklist.map(c=>({t:c.t,c:c.c,ok:c.ok,nota:c.nota})),aptitud:APT.slice(),estado:R.estado,sync:false});
   if(R.lectura>v.lectura||R.menorOk)v.lectura=R.lectura;
   if(R.menorOk)alerta('Lectura sospechosa',v.patente+': '+t.nombre+' registró '+nf(R.lectura)+' '+uni(v)+', menor a la lectura anterior.');
   const antes=v.estado;v.estado=R.estado;
   if(R.estado==='Fuera de servicio')alerta('Falla crítica',v.patente+' quedó fuera de servicio. Fallas: '+fal.map(c=>c.t+' ('+c.nota+')').join('; ')+'. Reportado por '+t.nombre+'.');
   else if(fal.length)alerta('Falla reportada',v.patente+': '+fal.map(c=>c.t+' ('+c.nota+')').join('; ')+'. Reportado por '+t.nombre+'.');
   const m=mant(v);if(m.nivel!=='ok')alerta('Mantención '+m.txt.toLowerCase(),v.patente+': mantención '+m.txt.toLowerCase()+' ('+(m.resta<=0?'excedida en '+nf(-m.resta):'faltan '+nf(m.resta))+' '+uni(v)+').');
-  if(antes!==R.estado)S.bitacora.unshift({ts:now(),por:t.nombre,accion:'Cambió estado de '+v.patente+' a '+R.estado});
-  await save()};
+  if(antes!==R.estado)S.bitacora.unshift({id:uid(),ts:now(),por:t.nombre,accion:'Cambió estado de '+v.patente+' a '+R.estado});
+  await save();updateDoc(doc(db,'registros',R.id),{tsSrv:serverTimestamp()}).catch(e=>console.warn('tsSrv',e))};
 
 $('#bMisCtrl').onclick=()=>formRut('Mis controles del portón','Ingresa tu RUT para ver tus controles.',(t)=>{if(!t){$('#rErr').textContent='RUT no registrado.';return}misCtrl(t)});
 const misCtrl=t=>{const cs=S.controles.filter(c=>c.trabId===t.id);const d=modal('<h2>Controles de '+esc(t.nombre)+'</h2>'+(cs.length?cs.map(c=>'<div class="chk"><span><b>Control N° '+esc(c.num)+'</b><br><span class="note">Asignado desde el '+fFH(c.desde)+'</span></span>'+(c.confirmado?'<span class="st ok">Recepción confirmada</span>':'<button class="btn y s" data-cf="'+c.id+'">Confirmo que lo recibí</button>')+'</div>').join(''):'<p class="empty">No tienes controles asignados.</p>'),true);
@@ -408,7 +476,7 @@ const firmaPad=cv=>{const ctx=cv.getContext('2d');let dib=false,vacia=true;const
   cv.onpointerdown=e=>{dib=true;vacia=false;try{cv.setPointerCapture(e.pointerId)}catch(er){}const[x,y]=pos(e);ctx.beginPath();ctx.moveTo(x,y)};
   cv.onpointermove=e=>{if(!dib)return;const[x,y]=pos(e);ctx.lineTo(x,y);ctx.stroke()};
   cv.onpointerup=cv.onpointercancel=()=>dib=false;
-  return{vacia:()=>vacia,limpiar:()=>{fondo();vacia=true},guardar:()=>new Promise(res=>cv.toBlob(async b=>{const id='f'+uid();await put('files',id,b);res(id)},'image/png'))}};
+  return{vacia:()=>vacia,limpiar:()=>{fondo();vacia=true},guardar:()=>new Promise(res=>cv.toBlob(async b=>{const id='f'+uid();await putFile(id,b);res(id)},'image/png'))}};
 const padHTML=id=>'<canvas id="'+id+'" width="600" height="200" style="width:100%;height:150px;border:2px dashed var(--line);border-radius:10px;touch-action:none;background:#fff;display:block"></canvas><button type="button" class="btn g s" id="'+id+'L" style="margin-top:6px">Borrar firma</button>';
 
 const elegirJornada=(t,v,ab)=>{const d=modal('<h2>Jornada abierta · '+esc(v.patente)+'</h2><p>Tienes un report abierto desde el '+fFH(ab.ts)+'.</p><p class="note">Al terminar tu jornada, cierra el report con la lectura final, los trabajos realizados y tu firma.</p><div class="row" style="margin-top:12px"><button class="btn y" id="cj">Cerrar jornada</button><button class="btn g" data-close>Cancelar</button></div>',true);d.querySelector('#cj').onclick=()=>cerrarJornada(t,v,ab)};
@@ -433,7 +501,7 @@ const cerrarJornada=(t,v,r)=>{const med=v.medida==='km'?'kilometraje':'horómetr
     if(menorOk)alerta('Lectura sospechosa',v.patente+': lectura final '+nf(n)+' menor a la inicial '+nf(r.lectura)+' (report '+repN(r)+').');
     if(obs)alerta('Observación en report',v.patente+' · report '+repN(r)+' · '+t.nombre+': '+obs);
     const m=mant(v);if(m.nivel!=='ok')alerta('Mantención '+m.txt.toLowerCase(),v.patente+': mantención '+m.txt.toLowerCase()+' ('+(m.resta<=0?'excedida en '+nf(-m.resta):'faltan '+nf(m.resta))+' '+uni(v)+').');
-    S.bitacora.unshift({ts:now(),por:t.nombre,accion:'Cerró report '+repN(r)+' de '+v.patente});
+    S.bitacora.unshift({id:uid(),ts:now(),por:t.nombre,accion:'Cerró report '+repN(r)+' de '+v.patente});
     await save();modal('<h2>Jornada cerrada ✓</h2><p>'+esc(v.patente)+'</p><p>Diferencia: <b>'+nf(n-r.lectura)+' '+uni(v)+'</b></p><p class="note">Queda pendiente que el supervisor asigne el N° de report y lo vise.</p><button class="btn y" data-close>Listo</button>',true);vistaConductor()}};
 
 const detalleReg=async r=>{if(!r)return;const v=veh(r.vehId)||{medida:'km'},t=trab(r.trabId)||{},c=r.cierre,u=uni(v),med=v.medida==='km'?'Odómetro':'Horómetro';
@@ -594,7 +662,7 @@ const fichaTrab=t=>{const cs=S.controles.filter(c=>c.trabId===t.id);const regs=S
   '<div class="sect"><h3>Vehículos autorizados</h3><p>'+(t.autorizados.map(id=>veh(id)).filter(Boolean).map(v=>esc(v.patente+' ('+v.clase+')')).join(', ')||'Ninguno')+'</p></div>'+
   '<div class="sect"><h3>Controles del portón</h3><p>'+(cs.map(c=>'N° '+esc(c.num)+(c.confirmado?' (recepción confirmada)':' (sin confirmar)')).join(', ')||'Ninguno')+'</p></div>'+
   '<div class="sect"><h3>Actividad</h3><p>'+regs+' registros de uso · '+den.length+' accesos denegados</p>'+den.slice(0,5).map(i=>'<p class="note">'+fFH(i.ts)+' · '+esc(veh(i.vehId)?.patente||'')+' · '+esc(i.motivo)+'</p>').join('')+'</div><p class="note">Datos personales: solo visibles para administrador y supervisor.</p>');
-  d.querySelectorAll('[data-arch]').forEach(b=>b.onclick=async()=>{const u=await fileURL(b.dataset.arch);const bl=await get('files',b.dataset.arch);if(!u)return;if(bl&&bl.type==='application/pdf')modal('<h2>Documento PDF</h2><p><a href="'+u+'" target="_blank" rel="noopener">Abrir PDF</a></p><button class="btn" id="vb">Volver</button>').querySelector('#vb').onclick=()=>fichaTrab(t);else modal('<h2>Documento</h2><img class="ph" style="max-height:70vh" src="'+u+'" alt="Documento"><button class="btn" id="vb">Volver</button>').querySelector('#vb').onclick=()=>fichaTrab(t)});
+  d.querySelectorAll('[data-arch]').forEach(b=>b.onclick=async()=>{const u=await fileURL(b.dataset.arch);const bl=await getFile(b.dataset.arch);if(!u)return;if(bl&&bl.type==='application/pdf')modal('<h2>Documento PDF</h2><p><a href="'+u+'" target="_blank" rel="noopener">Abrir PDF</a></p><button class="btn" id="vb">Volver</button>').querySelector('#vb').onclick=()=>fichaTrab(t);else modal('<h2>Documento</h2><img class="ph" style="max-height:70vh" src="'+u+'" alt="Documento"><button class="btn" id="vb">Volver</button>').querySelector('#vb').onclick=()=>fichaTrab(t)});
   d.querySelectorAll('[data-dd]').forEach(b=>b.onclick=async()=>{t.docs=t.docs.filter(x=>x.id!==b.dataset.dd);log('Quitó documento de '+t.nombre);await save();fichaTrab(t);tTrab()});
   if(d.querySelector('#eT'))d.querySelector('#eT').onclick=()=>editTrab(t);
   if(d.querySelector('#aD'))d.querySelector('#aD').onclick=()=>{const e=modal('<h2>Agregar documento · '+esc(t.nombre)+'</h2><form id="fd"><div class="f"><label class="w">Documento<input id="dn" list="tiposDoc" required></label><datalist id="tiposDoc">'+['Examen psicosensotécnico','Examen ocupacional (altura geográfica)','Inducción de faena','Curso de manejo defensivo','Certificado de operador de equipo','Contrato de trabajo'].map(x=>'<option value="'+x+'">').join('')+'</datalist><label>Vence<input type="date" id="dv"></label><label>Archivo (foto o PDF)<input type="file" id="da" accept="image/*,application/pdf"></label></div><button class="btn y">Guardar</button> <button type="button" class="btn g" id="vb">Volver</button></form>',true);
@@ -631,7 +699,7 @@ const tReg=()=>{const d0=parseD(rF.desde)||0,d1=(parseD(rF.hasta)||now())+DAY;
   const rs=S.registros.filter(r=>r.ts>=d0&&r.ts<d1&&(!rF.op||r.trabId===rF.op)&&(!rF.pat||r.vehId===rF.pat)&&(!rF.tipo||veh(r.vehId)?.tipo===rF.tipo)).sort((a,b)=>b.ts-a.ts);
   P('<div class="top"><div><h2>Reports diarios</h2><p>'+rs.length+' reports en el filtro. Toca Ver para revisar, visar y firmar como supervisor.</p></div><button class="btn y" id="xR">Exportar a Excel</button></div>'+
   '<div class="box"><div class="f" style="margin:0"><label>Desde<input type="date" id="rd" value="'+rF.desde+'"></label><label>Hasta<input type="date" id="rh" value="'+rF.hasta+'"></label><label>Operador<select id="ro"><option value="">Todos</option>'+S.trabajadores.map(t=>'<option value="'+t.id+'"'+(rF.op===t.id?' selected':'')+'>'+esc(t.nombre)+'</option>').join('')+'</select></label><label>Patente<select id="rp"><option value="">Todas</option>'+S.vehiculos.map(v=>'<option value="'+v.id+'"'+(rF.pat===v.id?' selected':'')+'>'+esc(v.patente)+'</option>').join('')+'</select></label><label>Tipo<select id="rt"><option value="">Todos</option><option value="menor"'+(rF.tipo==='menor'?' selected':'')+'>Vehículo menor</option><option value="maquinaria"'+(rF.tipo==='maquinaria'?' selected':'')+'>Maquinaria</option></select></label></div></div>'+
-  '<div class="box scroll" style="margin-top:14px"><table class="stack"><thead><tr><th>N° report</th><th>Fecha y hora</th><th>Operador</th><th>Vehículo</th><th>Lectura</th><th>Estado</th><th>Fallas</th><th>Foto</th><th>Sincronización</th><th>Jornada</th><th></th></tr></thead><tbody>'+rs.slice(0,200).map(r=>{const v=veh(r.vehId)||{},t=trab(r.trabId)||{};const fal=r.checklist.filter(c=>c.ok===false);return'<tr><td>'+fol(r.folio)+'</td><td>'+fFH(r.ts)+'</td><td>'+esc(t.nombre||'')+'</td><td><b>'+esc(v.patente||'')+'</b></td><td>'+nf(r.lectura)+(r.cierre&&r.cierre.lectura!=null?' → '+nf(r.cierre.lectura):'')+' '+(v.medida==='km'?'km':'h')+(r.ocr&&r.ocr!==r.lectura?'<br><span class="note">Leído: '+nf(r.ocr)+'</span>':'')+'</td><td><span class="st '+estCls(r.estado)+'">'+esc(r.estado)+'</span></td><td>'+(fal.map(c=>esc(c.t)).join(', ')||'Ninguna')+'</td><td>'+(r.fotoId?'<img class="thumb" data-img="'+r.fotoId+'" alt="Foto">':'—')+'</td><td>'+(r.sync?'<span class="st ok">Sincronizado</span>':'<span class="st warn">En este equipo</span>')+'</td><td>'+jorTxt(r)+'</td><td><button class="btn g s" data-det="'+r.id+'">Ver</button></td></tr>'}).join('')+'</tbody></table>'+(rs.length>200?'<p class="note">Se muestran los 200 más recientes. El Excel incluye todos.</p>':'')+(rs.length?'':'<p class="empty">Sin registros en este filtro.</p>')+'</div>');
+  '<div class="box scroll" style="margin-top:14px"><table class="stack"><thead><tr><th>N° report</th><th>Fecha y hora</th><th>Operador</th><th>Vehículo</th><th>Lectura</th><th>Estado</th><th>Fallas</th><th>Foto</th><th>Sincronización</th><th>Jornada</th><th></th></tr></thead><tbody>'+rs.slice(0,200).map(r=>{const v=veh(r.vehId)||{},t=trab(r.trabId)||{};const fal=r.checklist.filter(c=>c.ok===false);return'<tr><td>'+fol(r.folio)+'</td><td>'+fFH(r.ts)+'</td><td>'+esc(t.nombre||'')+'</td><td><b>'+esc(v.patente||'')+'</b></td><td>'+nf(r.lectura)+(r.cierre&&r.cierre.lectura!=null?' → '+nf(r.cierre.lectura):'')+' '+(v.medida==='km'?'km':'h')+(r.ocr&&r.ocr!==r.lectura?'<br><span class="note">Leído: '+nf(r.ocr)+'</span>':'')+'</td><td><span class="st '+estCls(r.estado)+'">'+esc(r.estado)+'</span></td><td>'+(fal.map(c=>esc(c.t)).join(', ')||'Ninguna')+'</td><td>'+(r.fotoId?'<img class="thumb" data-img="'+r.fotoId+'" alt="Foto">':'—')+'</td><td>'+(r._pend?'<span class="st warn">Por enviar</span>':'<span class="st ok">Sincronizado</span>')+'</td><td>'+jorTxt(r)+'</td><td><button class="btn g s" data-det="'+r.id+'">Ver</button></td></tr>'}).join('')+'</tbody></table>'+(rs.length>200?'<p class="note">Se muestran los 200 más recientes. El Excel incluye todos.</p>':'')+(rs.length?'':'<p class="empty">Sin registros en este filtro.</p>')+'</div>');
   [['#rd','desde'],['#rh','hasta'],['#ro','op'],['#rp','pat'],['#rt','tipo']].forEach(([s,k])=>$(s).onchange=e=>{rF[k]=e.target.value;tReg()});
   document.querySelectorAll('#panel img.thumb').forEach(async i=>{i.src=await fileURL(i.dataset.img)||'';i.onclick=()=>modal('<h2>Foto del tablero</h2><img class="ph" style="max-height:75vh" src="'+i.src+'" alt="Foto">')});
   document.querySelectorAll('#panel [data-det]').forEach(b=>b.onclick=()=>detalleReg(S.registros.find(x=>x.id===b.dataset.det)));
@@ -658,8 +726,8 @@ const pdfTit=(doc,y,txt)=>{y=pdfEsp(doc,y,16);doc.setFont('helvetica','bold');do
 const pdfTabla=(doc,y,head,body,opts)=>{doc.autoTable(Object.assign({startY:y,head:head?[head]:undefined,body,theme:'grid',margin:{top:32,bottom:18,left:14,right:14},styles:{fontSize:8.5,cellPadding:1.8,textColor:AZ,lineColor:[230,210,190]},headStyles:{fillColor:AZ,textColor:255,fontStyle:'bold'},alternateRowStyles:{fillColor:[255,247,239]}},opts||{}));return pdfY(doc)+6};
 const pdfKV=(doc,y,rows)=>pdfTabla(doc,y,null,rows,{columnStyles:{0:{fontStyle:'bold',cellWidth:48,fillColor:[255,240,226]}}});
 const pdfFirmas=(doc,y,a,b)=>{y=pdfEsp(doc,y,26)+14;doc.setDrawColor(...AZ);doc.line(20,y,90,y);doc.line(120,y,190,y);doc.setFontSize(8.5);doc.setTextColor(...AZ);doc.setFont('helvetica','normal');doc.text(a,55,y+5,{align:'center'});doc.text(b,155,y+5,{align:'center'});return y+12};
-const pdfFoto=async(doc,y,id,etq)=>{const im=await blobImg(await get('files',id));if(!im)return y;const w=70,h=Math.min(60,w*im.h/im.w),ww=h*im.w/im.h;y=pdfEsp(doc,y,h+10);doc.setFontSize(8.5);doc.setTextColor(...AZ);doc.text(etq,14,y);try{doc.addImage(im.url,im.fmt,14,y+2,ww,h)}catch(e){}return y+h+8};
-const pdfCerrar=async(doc,titulo,sub,nombre)=>{const logo=S.logo?await blobImg(await get('files',S.logo)):null;const n=doc.getNumberOfPages();
+const pdfFoto=async(doc,y,id,etq)=>{const im=await blobImg(await getFile(id));if(!im)return y;const w=70,h=Math.min(60,w*im.h/im.w),ww=h*im.w/im.h;y=pdfEsp(doc,y,h+10);doc.setFontSize(8.5);doc.setTextColor(...AZ);doc.text(etq,14,y);try{doc.addImage(im.url,im.fmt,14,y+2,ww,h)}catch(e){}return y+h+8};
+const pdfCerrar=async(doc,titulo,sub,nombre)=>{const logo=S.logo?await blobImg(await getFile(S.logo)):null;const n=doc.getNumberOfPages();
   for(let i=1;i<=n;i++){doc.setPage(i);doc.setFillColor(...NAR);doc.rect(0,0,210,24,'F');doc.setFillColor(...VER);doc.rect(0,24,210,2,'F');doc.setTextColor(...AZ);doc.setFont('helvetica','bold');doc.setFontSize(15);doc.text(titulo,14,11);doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text(S.empresa+(sub?' · '+sub:''),14,18);
     if(logo){const h=14,w=Math.min(40,h*logo.w/logo.h);doc.setFillColor(255,255,255);doc.rect(194-w-2,5,w+4,h+4,'F');try{doc.addImage(logo.url,logo.fmt,194-w,7,w,h)}catch(e){}}
     doc.setFontSize(7.5);doc.setTextColor(90,100,130);doc.text('Generado el '+fFH(now())+' por '+rolNom()+' · Control de flota y mantención',14,290);doc.text('Página '+i+' de '+n,196,290,{align:'right'})}
@@ -711,7 +779,7 @@ const pdfForm=async(doc,r,logo)=>{const v=veh(r.vehId)||{medida:'km'},t=trab(r.t
   const fal=r.checklist.filter(x=>x.ok===false).map(x=>x.t+(x.nota?': '+x.nota:''));
   lineas(20,203,172,24,3,[c?.obs,...fal].filter(Boolean).join('. '));
   /* firmas */
-  const fc=c&&c.firmaId?await blobImg(await get('files',c.firmaId)):null,fs=r.firmaSup&&r.firmaSup.id?await blobImg(await get('files',r.firmaSup.id)):null;
+  const fc=c&&c.firmaId?await blobImg(await getFile(c.firmaId)):null,fs=r.firmaSup&&r.firmaSup.id?await blobImg(await getFile(r.firmaSup.id)):null;
   [[fc,52],[fs,152]].forEach(([im,cx])=>{if(im){const h=20,w=Math.min(64,h*im.w/im.h);try{doc.addImage(im.url,im.fmt,cx-w/2,236,w,h)}catch(e){}}});
   doc.setDrawColor(...K);doc.setLineWidth(.35);doc.line(18,257,86,257);doc.line(118,257,188,257);
   lbl('Firma Conductor',38,262,10);lbl('Firma Supervisor',137,262,10);
@@ -721,14 +789,14 @@ const pdfAnexo=async(doc,r)=>{const v=veh(r.vehId)||{medida:'km'},t=trab(r.trabI
   doc.setFont('helvetica','bold');doc.setFontSize(13);doc.setTextColor(...AZ);doc.text('Anexo · Report diario '+(r.folio?'N° '+fol(r.folio):'')+' · '+(v.patente||'')+' · '+fFecha(r.ts),14,18);
   doc.setFont('helvetica','normal');doc.setFontSize(9);doc.text((t.nombre||'')+(t.rut?' · RUT '+t.rut:'')+' · '+arrTxt(v)+' · Estado: '+r.estado,14,24);
   let y=pdfTabla(doc,30,['Checklist pre-uso','Crítico','Resultado','Observación'],[...r.checklist.map(x=>[x.t,x.c?'Sí':'No',x.ok?'OK':x.ok===false?'FALLA':'—',x.nota||'']),['Declaración de aptitud (descanso, sin alcohol ni drogas, salud, reglas de la faena)','','Sí','']],{margin:{top:14,bottom:14,left:14,right:14},styles:{fontSize:8,cellPadding:1.4,textColor:AZ},columnStyles:{0:{cellWidth:86},1:{cellWidth:16},2:{cellWidth:20}},didParseCell:h=>{if(h.section==='body'&&h.row.raw[2]==='FALLA'){h.cell.styles.textColor=[179,38,30];h.cell.styles.fontStyle='bold'}}});
-  const fi=r.fotoId?await blobImg(await get('files',r.fotoId)):null,ff=c&&c.fotoId?await blobImg(await get('files',c.fotoId)):null;
+  const fi=r.fotoId?await blobImg(await getFile(r.fotoId)):null,ff=c&&c.fotoId?await blobImg(await getFile(c.fotoId)):null;
   if(fi||ff){if(y>215){doc.addPage();y=20}doc.setFontSize(9);doc.setTextColor(...AZ);[[fi,'Foto '+med+' inicial · '+fFH(r.ts),14],[ff,'Foto '+med+' final'+(c&&c.ts?' · '+fFH(c.ts):''),110]].forEach(([im,e,x])=>{if(!im)return;doc.text(e,x,y);const h=Math.min(60,86*im.h/im.w),w=h*im.w/im.h;try{doc.addImage(im.url,im.fmt,x,y+2,w,h)}catch(er){}})}
   doc.setFontSize(7.5);doc.setTextColor(110,110,110);doc.text('Generado el '+fFH(now())+' · Control de flota y mantención',14,290)};
-const pdfUno=async(r,anexo=true)=>{const doc=await pdfNuevo();const logo=S.logo?await blobImg(await get('files',S.logo)):null;await pdfForm(doc,r,logo);if(anexo)await pdfAnexo(doc,r);await pdfGuardar(doc,'Report_'+(r.folio?fol(r.folio):(veh(r.vehId)?.patente||'')+'_'+ymd(r.ts)))};
+const pdfUno=async(r,anexo=true)=>{const doc=await pdfNuevo();const logo=S.logo?await blobImg(await getFile(S.logo)):null;await pdfForm(doc,r,logo);if(anexo)await pdfAnexo(doc,r);await pdfGuardar(doc,'Report_'+(r.folio?fol(r.folio):(veh(r.vehId)?.patente||'')+'_'+ymd(r.ts)))};
 const pdfChecklist=async(fecha,turno,vehId,anexo)=>{const d0=parseD(fecha),d1=d0+DAY;
   const rs=S.registros.filter(r=>r.ts>=d0&&r.ts<d1&&(!vehId||r.vehId===vehId)&&(!turno||trab(r.trabId)?.turno===turno)).sort((a,b)=>a.ts-b.ts);
   if(!rs.length)return toast('No hay reports registrados ese día con esos filtros.');
-  const doc=await pdfNuevo();const logo=S.logo?await blobImg(await get('files',S.logo)):null;
+  const doc=await pdfNuevo();const logo=S.logo?await blobImg(await getFile(S.logo)):null;
   for(let i=0;i<rs.length;i++){if(i)doc.addPage();await pdfForm(doc,rs[i],logo);if(anexo)await pdfAnexo(doc,rs[i])}
   await pdfGuardar(doc,'Report_diario_'+fecha+(turno?'_Turno_'+turno:'')+(vehId?'_'+veh(vehId).patente:''))};
 
@@ -793,29 +861,29 @@ let cfgTipo='menor';
 const tCfg=()=>{const L=S.cfg.checklist[cfgTipo];
   P('<div class="top"><div><h2>Configuración</h2><p>Solo el administrador puede cambiar estos datos.</p></div></div><div class="g2">'+
   '<div class="box"><h3>Empresa y alertas</h3><form id="fc"><div class="f"><label class="w">Nombre de la empresa<input id="ce" value="'+esc(S.empresa)+'"></label><label class="w">Logo de la empresa (imagen PNG o JPG)<input type="file" id="cl" accept="image/png,image/jpeg,image/webp"></label><label>Aviso mantención (km antes)<input id="c1" inputmode="numeric" value="'+S.cfg.umKm+'"></label><label>Aviso mantención (horas antes)<input id="c2" inputmode="numeric" value="'+S.cfg.umHr+'"></label><label>Aviso mantención (días antes)<input id="c3" inputmode="numeric" value="'+S.cfg.umDias+'"></label><label>Aviso documentos (días antes)<input id="c4" inputmode="numeric" value="'+S.cfg.umDoc+'"></label></div><button class="btn y">Guardar</button>'+(S.logo?' <button type="button" class="btn g" id="ql">Quitar logo</button>':'')+'</form></div>'+
-  '<div class="box"><h3>Claves de acceso</h3><p class="note">Cambia tu clave o restablece la del supervisor (la creará de nuevo al ingresar).</p><div class="row"><button class="btn g" id="kA">Cambiar mi clave</button><button class="btn g" id="kS">Restablecer clave del supervisor</button></div><h3 style="margin-top:18px">Respaldo</h3><p class="note">Descarga un respaldo de los datos (sin fotos) o restaura uno anterior.</p><div class="row"><button class="btn g" id="bk">Descargar respaldo</button><label class="btn g" style="display:inline-flex;align-items:center">Restaurar<input type="file" id="rs" accept=".json,application/json" class="hide"></label></div><h3 style="margin-top:18px">Datos de ejemplo</h3><p class="note">Borra vehículos, trabajadores, registros y controles de ejemplo para empezar con los datos reales. Las claves y el checklist se mantienen.</p><button class="btn r" id="bz">Borrar todos los datos</button></div>'+
+  '<div class="box"><h3>Usuarios del panel</h3>'+(S.roles||[]).map(u=>'<div class="chk"><span><b>'+esc(u.nombre||'')+'</b> · '+(u.rol==='admin'?'Administrador':'Supervisor')+'<br><span class="note">'+esc(u.email||'')+'</span></span>'+(u.rol!=='admin'?'<button class="btn g s" data-qr="'+esc(u.id)+'">Quitar acceso</button>':'')+'</div>').join('')+'<form id="fsu" style="margin-top:10px"><div class="f"><label>Nombre del supervisor<input id="sn" required></label><label>Correo<input id="se" type="email" required></label><label>Clave inicial (mín. 6)<input id="sp" required></label></div><p id="suErr" style="color:var(--bad)"></p><button class="btn y">Agregar supervisor</button></form><p class="row" style="margin-top:10px"><button class="btn g" id="kA">Cambiar mi clave (te llega un correo)</button></p><h3 style="margin-top:18px">Respaldo</h3><p class="note">Descarga un respaldo de los datos (sin fotos) o restaura uno anterior.</p><div class="row"><button class="btn g" id="bk">Descargar respaldo</button><label class="btn g" style="display:inline-flex;align-items:center">Restaurar<input type="file" id="rs" accept=".json,application/json" class="hide"></label></div><h3 style="margin-top:18px">Datos de ejemplo</h3><p class="note">Borra vehículos, trabajadores, registros y controles de ejemplo para empezar con los datos reales. Las claves y el checklist se mantienen.</p><button class="btn r" id="bz">Borrar todos los datos</button></div>'+
   '</div><div class="box" style="margin-top:14px"><h3>Checklist pre-uso</h3><p class="note">El checklist inicial es de ejemplo: reemplázalo por el checklist oficial de la faena. Los puntos marcados como control crítico bloquean el vehículo si fallan.</p><div class="chips" style="margin:10px 0">'+[['menor','Vehículos menores'],['maquinaria','Maquinaria']].map(([k,n])=>'<button class="chip'+(cfgTipo===k?' on':'')+'" data-ct="'+k+'">'+n+'</button>').join('')+'</div>'+
   L.map((c,i)=>'<div class="chk"><span>'+esc(c.t)+'</span><div class="row"><label class="note"><input type="checkbox" data-cc="'+i+'" '+(c.c?'checked':'')+'> Control crítico</label><button class="btn g s" data-up="'+i+'" aria-label="Subir">↑</button><button class="btn g s" data-rm="'+i+'">Quitar</button></div></div>').join('')+
   '<form id="fa" class="row" style="margin-top:12px"><input class="search" id="nt" placeholder="Nuevo punto del checklist" required style="flex:1;width:auto"><button class="btn y">Agregar</button></form></div>'+
   '<div class="box" style="margin-top:14px"><h3>Bitácora de cambios</h3>'+(S.bitacora.length?S.bitacora.slice(0,60).map(b=>'<p class="note">'+fFH(b.ts)+' · <b>'+esc(b.por)+'</b> · '+esc(b.accion)+'</p>').join(''):'<p class="empty">Sin cambios registrados.</p>')+'</div>');
-  $('#fc').onsubmit=async e=>{e.preventDefault();const n=s=>Number($(s).value.replace(/\D/g,''))||0;S.empresa=$('#ce').value.trim()||'Control de flota';const lf=$('#cl').files[0];if(lf){S.logo='f'+uid();await put('files',S.logo,lf)}Object.assign(S.cfg,{umKm:n('#c1'),umHr:n('#c2'),umDias:n('#c3'),umDoc:n('#c4')});log('Actualizó configuración');await save();head();toast('Configuración guardada')};
+  $('#fc').onsubmit=async e=>{e.preventDefault();const n=s=>Number($(s).value.replace(/\D/g,''))||0;S.empresa=$('#ce').value.trim()||'Control de flota';const lf=$('#cl').files[0];if(lf){S.logo='f'+uid();await putFile(S.logo,lf)}Object.assign(S.cfg,{umKm:n('#c1'),umHr:n('#c2'),umDias:n('#c3'),umDoc:n('#c4')});log('Actualizó configuración');await save();head();toast('Configuración guardada')};
   if($('#ql'))$('#ql').onclick=async()=>{S.logo=null;await save();head();tCfg()};
   document.querySelectorAll('[data-ct]').forEach(b=>b.onclick=()=>{cfgTipo=b.dataset.ct;tCfg()});
   document.querySelectorAll('[data-cc]').forEach(b=>b.onchange=async()=>{L[+b.dataset.cc].c=b.checked;await save()});
   document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=async()=>{const x=L.splice(+b.dataset.rm,1)[0];log('Quitó del checklist: '+x.t);await save();tCfg()});
   document.querySelectorAll('[data-up]').forEach(b=>b.onclick=async()=>{const i=+b.dataset.up;if(i>0){[L[i-1],L[i]]=[L[i],L[i-1]];await save();tCfg()}});
   $('#fa').onsubmit=async e=>{e.preventDefault();L.push({t:$('#nt').value.trim(),c:false});log('Agregó al checklist: '+L[L.length-1].t);await save();tCfg()};
-  $('#kA').onclick=()=>pedirClaveCambio();
-  $('#kS').onclick=async()=>{S.claves.supervisor=null;log('Restableció la clave del supervisor');await save();head();toast('El supervisor creará una nueva clave al ingresar')};
+  $('#kA').onclick=async()=>{try{await sendPasswordResetEmail(auth,auth.currentUser.email);toast('Te enviamos un correo a '+auth.currentUser.email+' para cambiar la clave.')}catch(e){toast(errAuth(e))}};
+  document.querySelectorAll('[data-qr]').forEach(b=>b.onclick=()=>{const u=(S.roles||[]).find(x=>x.id===b.dataset.qr);const c=modal('<h2>¿Quitar acceso a '+esc(u?.nombre||'')+'?</h2><p>Ya no podrá entrar al panel de supervisor.</p><button class="btn r" id="si">Quitar acceso</button> <button class="btn g" data-close>Cancelar</button>',true);c.querySelector('#si').onclick=async()=>{const bb=writeBatch(db);bb.delete(doc(db,'roles',b.dataset.qr));try{await bb.commit();log('Quitó acceso a '+(u?.nombre||''));await save();cerrar();toast('Acceso quitado')}catch(e){toast('No se pudo quitar el acceso')}}});
+  $('#fsu').onsubmit=async e=>{e.preventDefault();const err=m=>$('#suErr').textContent=m;const nombre=$('#sn').value.trim(),email=$('#se').value.trim(),pass=$('#sp').value;if(pass.length<6)return err('La clave inicial debe tener al menos 6 caracteres.');
+    const bt=$('#fsu button');bt.disabled=true;bt.textContent='Creando…';
+    try{const sec=initializeApp(FB_CONFIG,'sec'+Date.now());const sa=getAuth(sec);const c=await createUserWithEmailAndPassword(sa,email,pass);await setDoc(doc(db,'roles',c.user.uid),{rol:'supervisor',nombre,email});await signOut(sa);log('Agregó supervisor '+nombre+' ('+email+')');await save();toast('Supervisor agregado. Entrega a '+nombre+' su correo y la clave inicial.');tCfg()}
+    catch(x){err(errAuth(x));bt.disabled=false;bt.textContent='Agregar supervisor'}};
   $('#bk').onclick=async()=>{const blob=new Blob([JSON.stringify(S)],{type:'application/json'});try{if(!dl&&window.claude?.use)dl=await window.claude.use('downloads')}catch(e){}if(dl){try{await dl.save({filename:'respaldo_flota_'+ymd(now())+'.json',data:blob});toast('Respaldo listo')}catch(e){toast('Descarga cancelada')}}else toast('Descarga no disponible aquí')};
-  $('#rs').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const o=JSON.parse(await f.text());if(!o.vehiculos||!o.trabajadores)throw 0;S=o;await save();head();toast('Respaldo restaurado');irTab('dash')}catch(er){toast('El archivo no es un respaldo válido')}};
+  $('#rs').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const o=JSON.parse(await f.text());if(!o.vehiculos||!o.trabajadores)throw 0;COLS.forEach(c=>{if(Array.isArray(o[c]))S[c]=o[c]});['empresa','cfg'].forEach(k=>{if(o[k]!==undefined)S[k]=o[k]});await save();head();toast('Respaldo restaurado');irTab('dash')}catch(er){toast('El archivo no es un respaldo válido')}};
   $('#bz').onclick=()=>{const c=modal('<h2>¿Borrar todos los datos?</h2><p>Se eliminarán vehículos, trabajadores, registros, reparaciones, mantenciones, controles y alertas. No se puede deshacer.</p><button class="btn r" id="si">Sí, borrar todo</button> <button class="btn g" data-close>Cancelar</button>',true);c.querySelector('#si').onclick=async()=>{Object.assign(S,{empresa:'Control de flota',vehiculos:[],trabajadores:[],registros:[],reparaciones:[],mantenciones:[],controles:[],movControles:[],intentos:[],alertas:[]});log('Borró los datos de ejemplo');await save();cerrar();head();toast('Datos borrados');irTab('cfg')}}};
-const pedirClaveCambio=()=>{const d=modal('<h2>Nueva clave · Administrador</h2><form id="fk"><div class="f"><label class="w">Nueva clave<input type="password" id="k1" required autocomplete="new-password"></label><label class="w">Repetir clave<input type="password" id="k2" required autocomplete="new-password"></label></div><p id="kErr" style="color:var(--bad)"></p><button class="btn y">Guardar</button></form>',true);
-  d.querySelector('[data-close]').remove();
-  d.querySelector('#fk').onsubmit=async e=>{e.preventDefault();const a=$('#k1').value,b=$('#k2').value;if(a.length<6)return $('#kErr').textContent='Mínimo 6 caracteres.';if(a!==b)return $('#kErr').textContent='Las claves no coinciden.';const salt=uid();S.claves.admin={salt,hash:await hash(a,salt)};log('Cambió su clave');await save();cerrar();toast('Clave actualizada')}};
-
 /* ---------- arranque ---------- */
-(async()=>{idb=await openDB();try{S=await get('kv','S')}catch(e){}if(!S||!S.vehiculos){S=seed();await save()}head()})();
+(async()=>{idb=await openDB();S=vacio();head();estadoSync();onAuthStateChanged(auth,u=>resolverSesion(u))})();
 }
 </script>
 </body>
